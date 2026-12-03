@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-src 'none'" />
+    <title>HTML Preview</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="app-header">
+        <div class="brand"><span class="brand-mark"><i data-lucide="code-xml"></i></span><strong>HTML Preview</strong><span class="version">0.1</span></div>
+        <span class="tagline">原始网址，你的 HTML。</span>
+        <div class="header-actions">
+          <button id="open-file" class="quiet-button" title="打开 HTML · Ctrl+O"><i data-lucide="folder-open"></i><span>打开</span></button>
+          <button id="save-file" class="quiet-button" title="保存 HTML · Ctrl+S"><i data-lucide="save"></i><span>保存</span></button>
+        </div>
+      </header>
+      <form id="preview-form" class="address-bar">
+        <label for="url-input">URL</label>
+        <div class="address-input"><i data-lucide="globe"></i><input id="url-input" type="text" aria-label="原始 URL" value="https://example.com/preview" placeholder="https://example.com/page" spellcheck="false" autocomplete="off" /><kbd>Ctrl L</kbd></div>
+        <button id="run-preview" type="submit" class="primary-button"><i data-lucide="play"></i><span>预览</span><kbd>Ctrl ↵</kbd></button>
+        <button id="stop-preview" type="button" class="icon-button" title="停止加载" aria-label="停止加载" hidden><i data-lucide="square"></i></button>
+      </form>
+      <div id="notice" class="notice" role="status" hidden><span id="notice-text"></span><button id="dismiss-notice" class="icon-button" aria-label="关闭提示"><i data-lucide="x"></i></button></div>
+      <main id="workspace" class="workspace">
+        <section class="editor-pane" aria-label="HTML 编辑区">
+          <div class="pane-header"><span class="section-label"><i data-lucide="code-xml"></i>HTML</span><span id="file-name" class="file-name">示例.html</span><span id="dirty-indicator" class="dirty-dot" title="未保存" hidden></span><div class="pane-actions"><button id="find-text" class="icon-button" title="查找 · Ctrl+F" aria-label="查找"><i data-lucide="search"></i></button><button id="toggle-wrap" class="icon-button active" aria-pressed="true" title="自动换行" aria-label="自动换行"><i data-lucide="wrap-text"></i></button></div></div>
+          <div id="editor"></div>
+          <footer class="editor-footer"><span id="cursor-position">行 1，列 1</span><span id="document-size"></span><span class="encoding">UTF-8</span><span>HTML</span></footer>
+        </section>
+        <div id="vertical-splitter" class="splitter vertical" role="separator" aria-label="调整编辑与预览宽度" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="70" aria-valuenow="46" tabindex="0"><span></span></div>
+        <section id="preview-pane" class="preview-pane" aria-label="页面预览区">
+          <div class="pane-header preview-header"><span class="section-label"><i data-lucide="panel-top"></i>预览</span><span id="preview-location" title="https://example.com/preview">example.com/preview</span><span id="load-badge" class="load-badge"><span></span><b>就绪</b></span></div>
+          <div id="preview-host" class="preview-host"><div class="empty-preview"><i data-lucide="panel-top"></i><h2>让 HTML 在原始网址下运行</h2><p>填写 URL，编辑 HTML，然后点击预览。</p><kbd>Ctrl + Enter</kbd></div><div class="resizing-hint">正在调整预览尺寸</div></div>
+          <div id="devtools-splitter" class="splitter horizontal" role="separator" aria-label="调整开发者工具高度" aria-orientation="horizontal" aria-valuemin="160" aria-valuemax="600" aria-valuenow="260" tabindex="0" hidden><span></span></div>
+          <div class="devtools-bar"><button id="toggle-devtools" aria-expanded="false" aria-controls="devtools-host"><i data-lucide="terminal"></i><span>开发者工具</span><kbd>F12</kbd><i id="devtools-chevron" data-lucide="chevron-up"></i></button><button id="issue-count" title="展开 DevTools 排查问题">无异常</button></div>
+          <div id="devtools-host" class="devtools-host" hidden><div class="resizing-hint">正在调整开发者工具</div></div>
+        </section>
+      </main>
+      <footer class="app-footer"><span class="session-dot"></span><span id="status-text" role="status">准备预览</span><span id="status-detail"></span><span class="footer-note">主文档来自编辑器 · 资源正常联网</span></footer>
+    </div>
+    <script type="module" src="./src.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,76 @@
+{
+  "name": "html-preview",
+  "productName": "HTML Preview",
+  "version": "0.1.0",
+  "description": "Preview your HTML at its original URL, with a real browser and DevTools.",
+  "author": "HTML Preview contributors",
+  "private": true,
+  "license": "MIT",
+  "main": "out/main/index.js",
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && electron-vite build",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder"
+  },
+  "build": {
+    "appId": "dev.htmlpreview.app",
+    "productName": "HTML Preview",
+    "artifactName": "HTML-Preview-${version}-${arch}.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "out/**/*",
+      "resources/icon.png",
+      "LICENSE",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": "portable",
+      "icon": "resources/icon.ico",
+      "signExecutable": false
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.developer-tools"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Development"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "electron": "45.6.0",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "playwright": "1.65.2",
+    "typescript": "7.0.2",
+    "vite": "8.4.1"
+  },
+  "overrides": {
+    "app-builder-lib": { "minimatch": "11.0.10", "tar": "8.1.0", "@electron/universal": { "minimatch": "11.0.10" } },
+    "@electron/universal": { "minimatch": "11.0.10" },
+    "node-gyp": { "tar": "8.1.0" }
+  },
+  "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-html": "6.4.12",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@lezer/highlight": "1.2.5",
+    "codemirror": "6.0.2",
+    "lucide": "1.87.0"
+  }
+}
