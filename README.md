@@ -94,7 +94,7 @@ npm run dist       # 为当前平台生成发行包
 npm run icons      # 从 SVG 重新生成各平台图标
 ```
 
-Windows 默认生成 portable EXE，macOS 配置为 DMG，Linux 配置为 AppImage。测试需要可用的图形桌面，Linux 无桌面环境可以使用 `xvfb-run -a npm test`。
+Windows 默认生成 portable EXE，macOS 配置为 DMG，Linux 配置为 AppImage。测试需要可用的图形桌面；Linux CI 配置了 Xvfb、Openbox 和 D-Bus，复现命令见下方 Actions 说明。
 
 ## Actions 测试产物
 

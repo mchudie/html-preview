@@ -123,10 +123,14 @@ test('Electron workspace and real-origin preview', { timeout: process.env.CI ? 2
 
   {
     await shell.waitForSelector('.cm-editor')
-    // Hosted desktops have different default resolutions. Give the same layout
-    // enough room on every platform so the splitter test can actually grow it.
+    // macOS may constrain this request to the hosted display's work area.
+    // Verify the DOM agrees with the actual native size, not the requested size.
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 850))
-    await shell.waitForFunction(() => innerWidth === 1280 && innerHeight === 850)
+    await eventually(async () => {
+      const native = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize())
+      const dom = await shell.evaluate(() => [innerWidth, innerHeight])
+      return native[0] >= 900 && native[1] >= 500 && native.every((size, i) => Math.abs(size - dom[i]) <= 1)
+    }, 'workspace size did not settle')
     await t.test('bundled example renders at a real HTTPS origin without server HTML', async () => {
       await eventually(() => pageValue('document.querySelector("h1")?.textContent === "Hello, HTML."'), 'example did not render')
       assert.equal(await pageValue('location.origin'), 'https://example.com')
@@ -200,15 +204,35 @@ test('Electron workspace and real-origin preview', { timeout: process.env.CI ? 2
       const inspector = initial.find((v) => v.url.startsWith('devtools://'))
       assert.ok(inspector?.visible)
       const splitter = await shell.locator('#devtools-splitter').boundingBox()
+      const minimum = Number(await shell.locator('#devtools-splitter').getAttribute('aria-valuemin'))
+      const maximum = Number(await shell.locator('#devtools-splitter').getAttribute('aria-valuemax'))
+      const grow = maximum - inspector.bounds.height
+      const shrink = inspector.bounds.height - minimum
+      const delta = grow >= shrink ? Math.min(65, grow) : -Math.min(65, shrink)
+      assert.ok(Math.abs(delta) >= 20, 'desktop must allow a meaningful resize')
+      await shell.evaluate(() => {
+        window.__testPointerLog = []
+        for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'focus']) {
+          window.addEventListener(type, event => {
+            window.__testPointerLog.push({ type, target: event.target.id, x: event.clientX, y: event.clientY, buttons: event.buttons })
+            if (window.__testPointerLog.length > 80) window.__testPointerLog.shift()
+          }, true)
+        }
+      })
+      await shell.bringToFront()
       await shell.mouse.move(splitter.x + splitter.width / 2, splitter.y + 3)
       await shell.mouse.down()
       await eventually(async () => (await bounds()).filter(v => v.url.startsWith(origin) || v.url.startsWith('devtools://')).every(v => !v.visible), 'native views were not hidden during resize')
-      await shell.mouse.move(splitter.x + splitter.width / 2, splitter.y - 65, { steps: 8 })
+      await shell.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+      await shell.mouse.move(splitter.x + splitter.width / 2, splitter.y + 3 - delta, { steps: 8 })
       await shell.mouse.up()
       try {
-        await eventually(async () => (await bounds()).find((v) => v.url.startsWith('devtools://')).bounds.height > inspector.bounds.height + 40, 'inspector height did not change')
+        await eventually(async () => {
+          const view = (await bounds()).find(v => v.url.startsWith('devtools://'))
+          return view.visible && Math.abs(view.bounds.height - (inspector.bounds.height + delta)) <= 5
+        }, 'inspector height did not change or drag did not finish')
       } catch (error) {
-        t.diagnostic(JSON.stringify({ inspector, splitter, after: await bounds(), dragging: await shell.locator('body').getAttribute('class'), style: await shell.locator('#workspace').getAttribute('style') }))
+        t.diagnostic(JSON.stringify({ inspector, splitter, delta, after: await bounds(), dragging: await shell.locator('body').getAttribute('class'), style: await shell.locator('#workspace').getAttribute('style'), input: await shell.evaluate(() => window.__testPointerLog) }))
         throw error
       }
       const vertical = await shell.locator('#vertical-splitter').boundingBox()
@@ -216,6 +240,7 @@ test('Electron workspace and real-origin preview', { timeout: process.env.CI ? 2
       await shell.mouse.move(vertical.x + 3, vertical.y + 80)
       await shell.mouse.down()
       await eventually(async () => (await bounds()).filter(v => v.url.startsWith(origin) || v.url.startsWith('devtools://')).every(v => !v.visible), 'native views were not hidden during resize')
+      await shell.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
       await shell.mouse.move(vertical.x - 75, vertical.y + 80, { steps: 8 })
       await shell.mouse.up()
       await eventually(async () => (await bounds()).find((v) => v.url.startsWith(origin)).bounds.x < beforeX - 45, 'preview width did not change')

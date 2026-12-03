@@ -28,7 +28,7 @@
 5. 对打包后的原生应用主体再次执行同一套集成测试。
 6. 生成 SHA-256 校验文件和构建信息，上传 Actions artifacts。
 
-Linux 的集成测试运行在 Xvfb 虚拟显示环境中。测试固定窗口内容尺寸，并等待原生视图应用布局后再拖动分隔线，减少桌面分辨率和异步布局造成的差异。
+Linux 的集成测试运行在 Xvfb、Openbox 和独立 D-Bus 会话组成的虚拟桌面中。测试请求统一窗口尺寸，并以系统实际提供的尺寸为准；等待原生视图应用布局后再拖动分隔线，减少桌面分辨率和异步布局造成的差异。
 
 打包后的测试对象分别是 Windows 的解包 EXE、macOS `.app` 中的可执行文件、Linux AppImage 打包目录中的可执行文件。这验证了实际打包的应用主体；安装器交互、AppImage 挂载和下载后的系统信任提示仍需要各平台安装体验验证。
 
@@ -63,7 +63,7 @@ npm run ci:test:packaged
 npm run ci:collect
 ```
 
-Linux 无桌面环境时，为两个测试命令加上 `xvfb-run -a -s '-screen 0 1920x1080x24'`。应在目标平台和架构的原生环境中执行。
+Linux 无桌面环境时，分别使用 `bash scripts/test-linux.sh test` 和 `bash scripts/test-linux.sh test-packaged`。系统依赖见 workflow 的安装步骤。应在目标平台和架构的原生环境中执行。
 
 CI 打包目录为 `artifacts/ci-package/`，下载包暂存于 `artifacts/ci-download/`，不会覆盖本地 `npm run dist` 的 `release/` 目录。
 
