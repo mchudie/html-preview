@@ -2,12 +2,15 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { appendFile, copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 
 const root = resolve(import.meta.dirname, '..')
 const metadata = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 const platform = { win32: 'win', darwin: 'mac', linux: 'linux' }[process.platform]
 const arch = process.env.CI_TARGET_ARCH || process.arch
+if (process.env.CI_COMMIT_SHA && execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim() !== process.env.CI_COMMIT_SHA) {
+  throw new Error('Checkout does not match the validated commit')
+}
 if (!platform || !['x64', 'arm64'].includes(arch) || arch !== process.arch) {
   throw new Error(`Tests need a native runner: host=${process.platform}/${process.arch}, target=${arch}`)
 }
@@ -90,7 +93,7 @@ async function collect() {
   await writeFile(join(destination, 'SHA256SUMS.txt'), `${sha256}  ${name}\n`)
   const details = {
     name: metadata.productName, version: metadata.version, platform, arch,
-    commit: process.env.GITHUB_SHA || null, run: process.env.GITHUB_RUN_ID || null,
+    commit: process.env.CI_COMMIT_SHA || process.env.GITHUB_SHA || null, run: process.env.GITHUB_RUN_ID || null,
     node: process.version, electron: metadata.devDependencies.electron,
     signing: platform === 'mac' ? 'ad-hoc (test build)' : 'unsigned',
     notarized: false, file: name, bytes: info.size, sha256
@@ -100,7 +103,7 @@ async function collect() {
     await appendFile(process.env.GITHUB_STEP_SUMMARY,
       `### ${platform} / ${arch}\n\nSource and packaged integration tests passed.\n\n` +
       `- Package: \`${name}\`\n- Commit: \`${details.commit}\`\n` +
-      `- Signing: ${details.signing}; no notarization or Release publishing.\n` +
+      `- Signing: ${details.signing}; no notarization. This build job does not publish Releases.\n` +
       `- SHA-256: \`${sha256}\`\n`)
   }
   console.log(JSON.stringify(details, null, 2))

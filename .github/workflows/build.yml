@@ -1,8 +1,9 @@
-name: Build and test
+name: Build, test and release
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -12,11 +13,37 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
+  validate:
+    name: Validate version and release rules
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      is_release: ${{ steps.version.outputs.is_release }}
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Validate tag and package versions
+        id: version
+        run: node scripts/release.mjs validate
+      - name: Test release gates and retry behavior
+        run: node --test tests/release.test.mjs
+
   build:
     name: ${{ matrix.id }}
+    needs: validate
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -37,11 +64,13 @@ jobs:
             arch: x64
     env:
       CI_TARGET_ARCH: ${{ matrix.arch }}
+      CI_COMMIT_SHA: ${{ needs.validate.outputs.commit }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.validate.outputs.commit }}
           persist-credentials: false
 
       - name: Set up Node.js
@@ -94,6 +123,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+          overwrite: true
 
       - name: Upload test reports
         if: always()
@@ -103,3 +133,92 @@ jobs:
           path: artifacts/reports/*
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true
+
+  assemble:
+    name: Verify complete release bundle
+    needs: [validate, build]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the tested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Download this run's four application artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: html-preview-*
+          path: artifacts/release-input
+          merge-multiple: false
+          digest-mismatch: error
+      - name: Verify versions, commits, targets, and checksums
+        run: node scripts/release.mjs prepare
+        env:
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.validate.outputs.commit }}
+          IS_RELEASE: ${{ needs.validate.outputs.is_release }}
+      - name: Upload release validation metadata
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-metadata
+          path: |
+            artifacts/release-bundle/release-plan.json
+            artifacts/release-bundle/BUILD-INFO.json
+            artifacts/release-bundle/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - name: Transfer verified files to the publish job
+        if: needs.validate.outputs.is_release == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bundle
+          path: artifacts/release-bundle/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  release:
+    name: Publish verified tag
+    needs: [validate, build, assemble]
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs.validate.outputs.is_release == 'true' &&
+      needs.build.result == 'success' && needs.assemble.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the tested publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          persist-credentials: false
+      - name: Download the verified release bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle
+          path: artifacts/release-bundle
+          digest-mismatch: error
+      - name: Upload draft assets and publish when complete
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          retries: 3
+          script: |
+            const { pathToFileURL } = require('node:url')
+            const { join } = require('node:path')
+            const { publishRelease } = await import(pathToFileURL(join(process.env.GITHUB_WORKSPACE, 'scripts/publish-release.mjs')).href)
+            const result = await publishRelease({ github, ...context.repo,
+              directory: join(process.env.GITHUB_WORKSPACE, 'artifacts/release-bundle'), log: core.info })
+            await core.summary.addHeading(result.alreadyPublished ? 'Release already published' : 'Release published')
+              .addLink('Open Release', result.url).write()

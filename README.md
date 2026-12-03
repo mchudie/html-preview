@@ -96,11 +96,15 @@ npm run icons      # 从 SVG 重新生成各平台图标
 
 Windows 默认生成 portable EXE，macOS 配置为 DMG，Linux 配置为 AppImage。测试需要可用的图形桌面；Linux CI 配置了 Xvfb、Openbox 和 D-Bus，复现命令见下方 Actions 说明。
 
-## Actions 测试产物
+## Actions 与 Release
 
-[Build and test](https://github.com/mchudie/html-preview/actions/workflows/build.yml) 在推送 `main`、提交 PR 或手动触发时，为 Windows x64、macOS arm64 / x64、Linux x64 分别构建和测试。
+[Build, test and release](https://github.com/mchudie/html-preview/actions/workflows/build.yml) 在推送 `main`、提交 PR、推送 `v*` 标签或手动触发时，为 Windows x64、macOS arm64 / x64、Linux x64 分别构建和测试。
 
-每个平台先测试源码构建，再测试打包后的应用主体；成功后上传应用、SHA-256 和构建信息。Actions 产物保留 7 天，登录 GitHub 后可从对应运行页面下载。macOS 产物使用测试用 ad-hoc 签名，未经过 Developer ID 签名或 Apple 公证。当前工作流不发布 Release。
+每个平台先测试源码构建，再测试打包后的应用主体。全部通过后，汇总任务核对四份产物的版本、提交号和 SHA-256。Actions 测试产物保留 7 天，登录 GitHub 后可从对应运行页面下载。
+
+推送与项目版本一致的标签（例如 `v0.1.0`）会在完整验证后自动发布 [GitHub Release](https://github.com/mchudie/html-preview/releases)。附件先上传到草稿，全部完整后再公开；已发布版本不会被覆盖。普通分支、PR 和手动运行只做验证。
+
+Windows 包未签名；macOS 产物使用 ad-hoc 签名，未经过 Developer ID 签名或 Apple 公证。
 
 具体平台、验证范围、报告和本地复现命令见 [Actions 说明](docs/actions.md)。
 
