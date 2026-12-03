@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { createWriteStream } from 'node:fs'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { _electron as electron } from 'playwright'
 
 const root = resolve(import.meta.dirname, '..')
+const variant = process.env.HTML_PREVIEW_TEST_VARIANT === 'packaged' ? 'packaged' : 'source'
 
-async function eventually(check, message, timeout = 10000) {
+async function eventually(check, message, timeout = process.env.CI ? 20000 : 10000) {
   const deadline = Date.now() + timeout
   let value
   while (Date.now() < deadline) {
@@ -18,8 +20,10 @@ async function eventually(check, message, timeout = 10000) {
   assert.fail(`${message}; last result: ${JSON.stringify(value)}`)
 }
 
-test('Electron workspace and real-origin preview', { timeout: 120000 }, async (t) => {
+test('Electron workspace and real-origin preview', { timeout: process.env.CI ? 240000 : 120000 }, async (t) => {
   await mkdir(join(root, 'artifacts'), { recursive: true })
+  const reports = join(root, 'artifacts', 'reports')
+  await mkdir(reports, { recursive: true })
   const profile = await mkdtemp(join(root, 'artifacts', 'test-profile-'))
   const requests = []
   const server = createServer(async (request, response) => {
@@ -62,18 +66,50 @@ test('Electron workspace and real-origin preview', { timeout: 120000 }, async (t
   const origin = `http://127.0.0.1:${server.address().port}`
   const env = { ...process.env, HTML_PREVIEW_USER_DATA: profile }
   delete env.ELECTRON_RUN_AS_NODE
+  delete env.ELECTRON_RENDERER_URL
   let application
+  let shell
+  let runtimeLog
+  let child
+  const logOutput = (data) => { if (runtimeLog && !runtimeLog.writableEnded) runtimeLog.write(data) }
   t.after(async () => {
-    if (application) {
-      await application.evaluate(({ app }) => app.exit(0)).catch(() => {})
-      await application.close().catch(() => {})
+    try {
+      if (application) {
+        if (shell && !shell.isClosed()) {
+          await shell.screenshot({ path: join(reports, `${variant}-workspace.png`), timeout: 5000 }).catch(() => {})
+        }
+        const state = await application.evaluate(({ BrowserWindow }) => ({
+          platform: process.platform, arch: process.arch, versions: process.versions,
+          windows: BrowserWindow.getAllWindows().map(window => ({
+            bounds: window.getContentBounds(),
+            views: window.contentView.children.filter(view => view.webContents).map(view => ({
+              url: view.webContents.getURL(), bounds: view.getBounds(), visible: view.getVisible()
+            }))
+          }))
+        })).catch(() => null)
+        if (state) await writeFile(join(reports, `${variant}-state.json`), JSON.stringify(state, null, 2))
+        await application.evaluate(({ app }) => app.exit(0)).catch(() => {})
+        await application.close().catch(() => {})
+        child?.stdout?.off('data', logOutput)
+        child?.stderr?.off('data', logOutput)
+      }
+    } finally {
+      if (runtimeLog) await new Promise(done => runtimeLog.end(done))
+      server.closeAllConnections()
+      await new Promise((done) => server.close(done))
     }
-    server.closeAllConnections()
-    await new Promise((done) => server.close(done))
   })
   const executablePath = process.env.HTML_PREVIEW_EXECUTABLE
-  application = await electron.launch({ executablePath, args: executablePath ? [] : [root], cwd: root, env, timeout: 20000 })
-  const shell = await application.firstWindow()
+  application = await electron.launch({ executablePath, args: executablePath ? [] : [root], cwd: root, env, timeout: process.env.CI ? 45000 : 20000 })
+  runtimeLog = createWriteStream(join(reports, `${variant}-electron.log`))
+  child = application.process()
+  child.stdout?.on('data', logOutput)
+  child.stderr?.on('data', logOutput)
+  // WebContentsView targets can be discovered before the BrowserWindow target.
+  // Identify the trusted workspace by its URL instead of relying on event order.
+  shell = await eventually(() => application.windows().find(page =>
+    page.url().startsWith('file:') && page.url().endsWith('/renderer/index.html')
+  ), 'workspace window was not found', 45000)
   const shellErrors = []
   shell.on('pageerror', (error) => shellErrors.push(error.message))
   const pageValue = (expression) => application.evaluate(async ({ webContents }, source) => {
@@ -87,6 +123,10 @@ test('Electron workspace and real-origin preview', { timeout: 120000 }, async (t
 
   {
     await shell.waitForSelector('.cm-editor')
+    // Hosted desktops have different default resolutions. Give the same layout
+    // enough room on every platform so the splitter test can actually grow it.
+    await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 850))
+    await shell.waitForFunction(() => innerWidth === 1280 && innerHeight === 850)
     await t.test('bundled example renders at a real HTTPS origin without server HTML', async () => {
       await eventually(() => pageValue('document.querySelector("h1")?.textContent === "Hello, HTML."'), 'example did not render')
       assert.equal(await pageValue('location.origin'), 'https://example.com')
@@ -151,12 +191,18 @@ test('Electron workspace and real-origin preview', { timeout: 120000 }, async (t
       await shell.locator('#toggle-devtools').click()
       await eventually(() => application.evaluate(({ webContents }) => webContents.getAllWebContents().some((wc) => wc.getURL().startsWith('devtools://'))), 'DevTools did not open')
       const bounds = () => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.filter((v) => v.webContents).map((v) => ({ url: v.webContents.getURL(), bounds: v.getBounds(), visible: v.getVisible() })))
+      await eventually(async () => {
+        const view = (await bounds()).find(v => v.url.startsWith('devtools://'))
+        const host = await shell.locator('#devtools-host').boundingBox()
+        return view?.visible && host && Math.abs(view.bounds.height - host.height) <= 1
+      }, 'DevTools layout did not reach the native view')
       const initial = await bounds()
       const inspector = initial.find((v) => v.url.startsWith('devtools://'))
       assert.ok(inspector?.visible)
       const splitter = await shell.locator('#devtools-splitter').boundingBox()
       await shell.mouse.move(splitter.x + splitter.width / 2, splitter.y + 3)
       await shell.mouse.down()
+      await eventually(async () => (await bounds()).filter(v => v.url.startsWith(origin) || v.url.startsWith('devtools://')).every(v => !v.visible), 'native views were not hidden during resize')
       await shell.mouse.move(splitter.x + splitter.width / 2, splitter.y - 65, { steps: 8 })
       await shell.mouse.up()
       try {
@@ -169,6 +215,7 @@ test('Electron workspace and real-origin preview', { timeout: 120000 }, async (t
       const beforeX = (await bounds()).find((v) => v.url.startsWith(origin)).bounds.x
       await shell.mouse.move(vertical.x + 3, vertical.y + 80)
       await shell.mouse.down()
+      await eventually(async () => (await bounds()).filter(v => v.url.startsWith(origin) || v.url.startsWith('devtools://')).every(v => !v.visible), 'native views were not hidden during resize')
       await shell.mouse.move(vertical.x - 75, vertical.y + 80, { steps: 8 })
       await shell.mouse.up()
       await eventually(async () => (await bounds()).find((v) => v.url.startsWith(origin)).bounds.x < beforeX - 45, 'preview width did not change')
@@ -210,7 +257,7 @@ test('Electron workspace and real-origin preview', { timeout: 120000 }, async (t
       await eventually(async () => (await shell.locator('.cm-content').innerText()).includes('CRLF 文件'), 'CRLF file was not opened')
       assert.equal(await shell.locator('#dirty-indicator').isVisible(), false, 'opening CRLF must not mark the file modified')
       await shell.locator('.cm-content').click()
-      await shell.keyboard.press('ControlOrMeta+End')
+      await shell.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End')
       await shell.keyboard.insertText('<!-- edited -->')
       await eventually(() => shell.locator('#dirty-indicator').isVisible(), 'edited file is not marked modified')
       await shell.locator('#save-file').click()

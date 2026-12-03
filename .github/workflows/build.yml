@@ -1,0 +1,105 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.id }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: windows-x64
+            os: windows-2025
+            arch: x64
+          - id: macos-arm64
+            os: macos-15
+            arch: arm64
+          - id: macos-x64
+            os: macos-15-intel
+            arch: x64
+          - id: linux-x64
+            os: ubuntu-22.04
+            arch: x64
+    env:
+      CI_TARGET_ARCH: ${{ matrix.arch }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install Linux display and desktop libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            xvfb libgtk-3-0 libnss3 libasound2 libgbm1 \
+            libatk-bridge2.0-0 libxss1 libfuse2 fonts-noto-cjk
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Type-check and build
+        run: npm run build
+
+      - name: Test source application
+        if: runner.os != 'Linux'
+        run: npm run ci:test
+
+      - name: Test source application with Xvfb
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' npm run ci:test
+
+      - name: Package application without publishing
+        run: npm run ci:package
+
+      - name: Test packaged application
+        if: runner.os != 'Linux'
+        run: npm run ci:test:packaged
+
+      - name: Test packaged application with Xvfb
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' npm run ci:test:packaged
+
+      - name: Collect package and checksums
+        run: npm run ci:collect
+
+      - name: Upload application
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: html-preview-${{ matrix.id }}
+          path: artifacts/ci-download/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.id }}
+          path: artifacts/reports/*
+          if-no-files-found: ignore
+          retention-days: 7

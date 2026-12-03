@@ -16,13 +16,18 @@
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && electron-vite build",
     "test": "npm run build && node --test tests/*.test.mjs",
+    "icons": "npm run build && node scripts/generate-icons.mjs",
+    "ci:test": "node scripts/ci.mjs test",
+    "ci:package": "node scripts/ci.mjs package",
+    "ci:test:packaged": "node scripts/ci.mjs test-packaged",
+    "ci:collect": "node scripts/ci.mjs collect",
     "pack": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder"
   },
   "build": {
     "appId": "dev.htmlpreview.app",
     "productName": "HTML Preview",
-    "artifactName": "HTML-Preview-${version}-${arch}.${ext}",
+    "artifactName": "HTML-Preview-${version}-${os}-${arch}.${ext}",
     "directories": {
       "output": "release",
       "buildResources": "resources"
@@ -41,10 +46,13 @@
     },
     "mac": {
       "target": "dmg",
+      "icon": "resources/icon.icns",
       "category": "public.app-category.developer-tools"
     },
     "linux": {
       "target": "AppImage",
+      "executableName": "html-preview",
+      "icon": "resources/icon.png",
       "category": "Development"
     }
   },

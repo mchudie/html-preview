@@ -91,9 +91,18 @@ npm run typecheck  # TypeScript 检查
 npm test           # 构建后启动真实 Electron 执行测试
 npm run pack       # 生成可直接运行的应用目录
 npm run dist       # 为当前平台生成发行包
+npm run icons      # 从 SVG 重新生成各平台图标
 ```
 
-Windows 默认生成 portable EXE，macOS 配置为 DMG，Linux 配置为 AppImage。请在对应平台构建和验证；当前首版已实测 Windows，macOS / Linux 尚未实机验证。测试需要可用的图形桌面，Linux CI 可以使用 `xvfb-run -a npm test`。
+Windows 默认生成 portable EXE，macOS 配置为 DMG，Linux 配置为 AppImage。测试需要可用的图形桌面，Linux 无桌面环境可以使用 `xvfb-run -a npm test`。
+
+## Actions 测试产物
+
+[Build and test](https://github.com/mchudie/html-preview/actions/workflows/build.yml) 在推送 `main`、提交 PR 或手动触发时，为 Windows x64、macOS arm64 / x64、Linux x64 分别构建和测试。
+
+每个平台先测试源码构建，再测试打包后的应用主体；成功后上传应用、SHA-256 和构建信息。Actions 产物保留 7 天，登录 GitHub 后可从对应运行页面下载。macOS 产物使用测试用 ad-hoc 签名，未经过 Developer ID 签名或 Apple 公证。当前工作流不发布 Release。
+
+具体平台、验证范围、报告和本地复现命令见 [Actions 说明](docs/actions.md)。
 
 测试仅使用本机 HTTP 服务与内置示例，不访问真实账号。覆盖原始 origin、外部 CSS/模块、Cookies、请求体、同地址 fetch/iframe、同址刷新、DevTools、分栏拖动、错误提示和文件读写。测试产物在被 Git 忽略的 `artifacts/` 下。
 
