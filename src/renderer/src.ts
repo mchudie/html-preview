@@ -194,8 +194,9 @@ function setDevToolsVisible(open: boolean): void {
 }
 
 function installSplitter(element: HTMLElement, axis: 'x' | 'y'): void {
+  let activePointer: number | null = null
   const move = (event: PointerEvent): void => {
-    if (!dragging) return
+    if (event.pointerId !== activePointer || !(event.buttons & 1)) return
     if (axis === 'x') {
       const bounds = workspace.getBoundingClientRect()
       split = (event.clientX - bounds.x) / bounds.width * 100
@@ -204,26 +205,46 @@ function installSplitter(element: HTMLElement, axis: 'x' | 'y'): void {
     }
     applyDimensions()
   }
-  const finish = (): void => {
+  const finish = (event?: PointerEvent): void => {
+    if (activePointer === null || (event && event.pointerId !== activePointer)) return
+    const pointer = activePointer
+    activePointer = null
+    window.removeEventListener('pointermove', move, true)
+    window.removeEventListener('pointerup', finish, true)
+    window.removeEventListener('pointercancel', finish, true)
+    window.removeEventListener('keydown', cancelKey, true)
+    document.removeEventListener('visibilitychange', cancelHidden)
+    if (element.hasPointerCapture(pointer)) element.releasePointerCapture(pointer)
     dragging = false
     document.body.classList.remove('dragging', 'dragging-x', 'dragging-y')
     scheduleLayout()
     rememberLayout()
   }
-  element.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return
+  const cancelKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape') return
     event.preventDefault()
+    event.stopPropagation()
+    finish()
+  }
+  const cancelHidden = (): void => { if (document.hidden) finish() }
+  element.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || dragging) return
+    event.preventDefault()
+    activePointer = event.pointerId
     element.setPointerCapture(event.pointerId)
+    // Hiding a native sibling can silently drop DOM pointer capture on Linux.
+    // Follow this drag at the window level so retargeted move/up events still
+    // resize the pane and restore both native views when the drag ends.
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', finish, true)
+    window.addEventListener('pointercancel', finish, true)
+    window.addEventListener('keydown', cancelKey, true)
+    document.addEventListener('visibilitychange', cancelHidden)
     dragging = true
     document.body.classList.add('dragging', `dragging-${axis}`)
-    // Native views sit above the DOM. Hide them during dragging so the shell keeps
-    // pointer capture even when the cursor crosses into the preview or inspector.
+    // Native views sit above the DOM; hiding them exposes the shell to input.
     sendLayout()
   })
-  element.addEventListener('pointermove', move)
-  element.addEventListener('pointerup', finish)
-  element.addEventListener('pointercancel', finish)
-  element.addEventListener('lostpointercapture', finish)
   element.addEventListener('keydown', (event) => {
     if (axis === 'x' && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
       event.preventDefault(); split += event.key === 'ArrowLeft' ? -2 : 2

@@ -37,4 +37,4 @@
 
 单文件 `release/HTML-Preview-0.1.0-x64.exe` 已直接启动验证：应用图标、编辑器、真实 HTTPS origin 下的示例页面以及 F12 内嵌 DevTools 正常。便携启动器使用原生窗口检查，打包后的应用主体使用 Playwright 自动化测试。
 
-macOS 和 Linux 的构建配置已提供，尚未在对应系统实测。发行包尚未代码签名，也未发布到外部平台。
+以上为首版 Windows 本机验证记录。后续跨平台验证由 [Build and test](https://github.com/mchudie/html-preview/actions/workflows/build.yml) 持续执行，验证范围与测试产物说明见 [Actions 文档](actions.md)。开发者身份签名、公证和自动发布 Release 尚未接入。

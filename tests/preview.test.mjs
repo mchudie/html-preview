@@ -214,7 +214,7 @@ test('Electron workspace and real-origin preview', { timeout: process.env.CI ? 2
         window.__testPointerLog = []
         for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'focus']) {
           window.addEventListener(type, event => {
-            window.__testPointerLog.push({ type, target: event.target.id, x: event.clientX, y: event.clientY, buttons: event.buttons })
+            window.__testPointerLog.push({ type, pointerId: event.pointerId, target: event.target.id, x: event.clientX, y: event.clientY, buttons: event.buttons })
             if (window.__testPointerLog.length > 80) window.__testPointerLog.shift()
           }, true)
         }
@@ -240,10 +240,19 @@ test('Electron workspace and real-origin preview', { timeout: process.env.CI ? 2
       await shell.mouse.move(vertical.x + 3, vertical.y + 80)
       await shell.mouse.down()
       await eventually(async () => (await bounds()).filter(v => v.url.startsWith(origin) || v.url.startsWith('devtools://')).every(v => !v.visible), 'native views were not hidden during resize')
+      // Reproduce the native-view capture loss even on platforms that retain it.
+      await shell.evaluate(() => {
+        const down = window.__testPointerLog.findLast(event => event.type === 'pointerdown')
+        const splitter = document.querySelector('#vertical-splitter')
+        if (down && splitter.hasPointerCapture(down.pointerId)) splitter.releasePointerCapture(down.pointerId)
+      })
       await shell.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
       await shell.mouse.move(vertical.x - 75, vertical.y + 80, { steps: 8 })
       await shell.mouse.up()
-      await eventually(async () => (await bounds()).find((v) => v.url.startsWith(origin)).bounds.x < beforeX - 45, 'preview width did not change')
+      await eventually(async () => {
+        const view = (await bounds()).find(v => v.url.startsWith(origin))
+        return view.visible && view.bounds.x < beforeX - 45
+      }, 'preview width did not change or drag did not finish after capture loss')
       await shell.locator('#toggle-devtools').click()
       await eventually(async () => !(await bounds()).find((v) => v.url.startsWith('devtools://')).visible, 'inspector did not collapse')
       await shell.locator('#toggle-devtools').click()
