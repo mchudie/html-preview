@@ -21,7 +21,7 @@
 
 ## 每个任务的验证顺序
 
-1. 使用 Node.js 24 和 `npm ci` 安装锁定依赖。
+1. 使用固定的 Node.js 24.22.3 和 `npm ci` 安装锁定依赖。
 2. 运行 TypeScript 检查并构建生产代码。
 3. 使用真实 Electron 运行源码构建的集成测试。
 4. 使用 electron-builder 打包，显式指定 `publish: never`。
@@ -70,3 +70,5 @@ CI 打包目录为 `artifacts/ci-package/`，下载包暂存于 `artifacts/ci-do
 图标源文件为 `resources/icon.svg`。运行 `npm run icons` 可重新生成 PNG、ICO 和 ICNS；生成结果作为源码资源提交，CI 无需安装额外图像工具。
 
 官方 Actions 固定到具体提交，并标注对应版本。升级时应同时核对 action 的 Node.js 运行时、托管 runner 及 artifact 行为。
+
+依赖变更后应在没有 `node_modules` 的干净目录验证 `npm ci`。锁文件需要包含所有平台的可选依赖；已有 Windows 依赖目录上的增量安装不能替代这个检查。
