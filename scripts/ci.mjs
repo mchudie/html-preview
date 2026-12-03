@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { appendFile, copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
-import { basename, join, resolve } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 
 const root = resolve(import.meta.dirname, '..')
@@ -51,7 +51,7 @@ async function test(packaged) {
 
 async function pack() {
   const { build, Platform, archFromString } = await import('electron-builder')
-  await build({
+  const files = await build({
     projectDir: root,
     targets: Platform.current().createTarget(undefined, archFromString(arch)),
     publish: 'never',
@@ -64,12 +64,21 @@ async function pack() {
       mac: { identity: '-', hardenedRuntime: false, notarize: false }
     }
   })
+  // The target controls its architecture spelling (AppImage uses x86_64).
+  // Record the actual outputs instead of reconstructing their names later.
+  const names = files.map(file => relative(output, resolve(root, file)))
+  await writeFile(join(output, 'ci-artifact-files.json'), JSON.stringify(names, null, 2) + '\n')
 }
 
 async function collect() {
   const extension = { win: 'exe', mac: 'dmg', linux: 'AppImage' }[platform]
-  const name = `HTML-Preview-${metadata.version}-${platform}-${arch}.${extension}`
-  const source = join(output, name)
+  const files = JSON.parse(await readFile(join(output, 'ci-artifact-files.json'), 'utf8'))
+  const candidates = files.filter(file => typeof file === 'string' && file.endsWith(`.${extension}`))
+  if (candidates.length !== 1) throw new Error(`Expected one ${extension} package, got ${JSON.stringify(candidates)}`)
+  const source = resolve(output, candidates[0])
+  const relativeSource = relative(output, source)
+  if (relativeSource.startsWith('..') || isAbsolute(relativeSource)) throw new Error('Package is outside the CI output directory')
+  const name = basename(source)
   const info = await stat(source)
   if (!info.isFile() || !info.size) throw new Error(`Missing or empty package: ${name}`)
   const hash = createHash('sha256')

@@ -40,6 +40,8 @@ Linux 的集成测试运行在 Xvfb、Openbox 和独立 D-Bus 会话组成的虚
 - `SHA256SUMS.txt`：应用文件的 SHA-256。
 - `BUILD-INFO.json`：版本、平台、架构、Git 提交、运行编号及签名状态。
 
+文件名由 electron-builder 返回的实际产物清单确定。Linux AppImage 使用 `x86_64`，对应任务和构建信息中的 `x64`。
+
 `test-results-<平台>-<架构>` 包含源码与打包程序的 JUnit 报告、Electron 日志、窗口状态和工具界面截图。失败时仍上传已经生成的报告；不会上传浏览器用户数据目录。
 
 产物和报告保留 **7 天**，下载需要登录 GitHub。过期后可重新运行工作流生成。Actions 产物不是正式 Release 下载入口。
